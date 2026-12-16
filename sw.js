@@ -1,5 +1,5 @@
 "use strict";
-const VERSION = "1.0.0";
+const VERSION = "1.0.1";
 const CACHE_PREFIX = "reglette-bruleur-";
 const CACHE_NAME = CACHE_PREFIX + "v" + VERSION;
 const ASSETS = [
@@ -8,9 +8,9 @@ const ASSETS = [
   "styles.css",
   "app.js",
   "manifest.webmanifest",
-  "icons/icon-192.png",
-  "icons/icon-512.png",
-  "icons/icon-maskable-512.png"
+  "icon-192.png",
+  "icon-512.png",
+  "icon-maskable-512.png"
 ];
 
 self.addEventListener("install", event => {

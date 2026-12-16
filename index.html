@@ -7,13 +7,13 @@
 <meta name="description" content="Réglette moderne de réglage d'un brûleur fioul : choix du gicleur et vérification d'un réglage.">
 <title>Réglette brûleur fioul</title>
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="icons/icon-192.png" type="image/png">
-<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="icon" href="icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icon-192.png">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
 <header>
-  <div class="brand"><img src="icons/icon-192.png" alt="" width="54" height="54"><div><h1>Réglette brûleur fioul</h1><p>Le calcul de la réglette de Jacques, en gros chiffres · <span id="version">v1.0.0</span></p></div></div>
+  <div class="brand"><img src="icon-192.png" alt="" width="54" height="54"><div><h1>Réglette brûleur fioul</h1><p>Le calcul de la réglette de Jacques, en gros chiffres · <span id="version">v1.0.1</span></p></div></div>
 </header>
 <main>
   <section class="warning" role="note"><strong>⚠️ Aide au calcul seulement.</strong> Le réglage final doit être validé par un professionnel avec une analyse de combustion (CO₂/O₂, indice de noircissement). Ne modifiez pas un brûleur sans compétence : risque de suie, de monoxyde de carbone et de panne.</section>
@@ -36,6 +36,11 @@
     <div class="control">
       <label for="press1-num">Pression de la pompe <span>bar</span></label>
       <div class="row"><input id="press1-range" type="range" min="7" max="16" step="0.5" value="12"><input id="press1-num" type="number" min="5" max="25" step="0.5" value="12" inputmode="decimal"></div>
+    </div>
+    <div class="control">
+      <label for="corr1-num">Correction de débit <span>%</span></label>
+      <div class="row"><input id="corr1-range" type="range" min="-20" max="10" step="1" value="0"><input id="corr1-num" type="number" min="-30" max="20" step="1" value="0" inputmode="decimal"></div>
+      <p class="hint">Laissez 0 par défaut. Mettez une valeur négative seulement si vous connaissez l'écart réel (ligne gicleur préchauffée, débit mesuré, donnée du fabricant du brûleur).</p>
     </div>
     <div class="result hero"><span>Gicleur calculé</span><strong id="choose-gph">—</strong><small>USgal/h (gph) à la pression choisie</small></div>
     <div class="grid">
@@ -64,6 +69,11 @@
       <label for="eff2-num">Rendement estimé <span>%</span></label>
       <div class="row"><input id="eff2-range" type="range" min="75" max="98" step="1" value="90"><input id="eff2-num" type="number" min="50" max="100" step="1" value="90" inputmode="decimal"></div>
     </div>
+    <div class="control">
+      <label for="corr2-num">Correction de débit <span>%</span></label>
+      <div class="row"><input id="corr2-range" type="range" min="-20" max="10" step="1" value="0"><input id="corr2-num" type="number" min="-30" max="20" step="1" value="0" inputmode="decimal"></div>
+      <p class="hint">Laissez 0 par défaut. Mettez une valeur négative seulement si vous connaissez l'écart réel (ligne gicleur préchauffée, débit mesuré, donnée du fabricant du brûleur).</p>
+    </div>
     <div class="result hero"><span>Puissance utile estimée</span><strong id="check-useful">—</strong><small>kW pour la chaudière</small></div>
     <div class="grid">
       <div class="result"><span>Débit fioul</span><strong id="check-kg">—</strong><small>kg/h</small></div>
@@ -78,12 +88,13 @@
     <div class="formula">
       <p><strong>Débit nécessaire</strong><br>débit (kg/h) = puissance utile (kW) ÷ rendement ÷ 11,86 kWh/kg</p>
       <p>11,86 kWh/kg est le pouvoir calorifique inférieur (PCI) du fioul domestique, environ 42,7 MJ/kg.</p>
-      <p><strong>Effet de la pression</strong><br>débit réel = taille du gicleur × 3,785 L/USgal × 0,84 kg/L × √(pression ÷ 7 bar) × 0,92</p>
+      <p><strong>Effet de la pression</strong><br>débit réel = taille du gicleur × 3,785 L/USgal × 0,84 kg/L × √(pression ÷ 7 bar) × (1 + correction ÷ 100)</p>
       <ul>
         <li>La taille en gph est la référence à 7 bar (100 psi).</li>
         <li>Le débit augmente comme la racine carrée de la pression.</li>
         <li>Densité du fioul : 0,84 kg/L. 1 USgal = 3,785 L.</li>
-        <li>Le facteur 0,92 cale le calcul sur les tableaux des constructeurs : un gicleur 0,50 gph à 12 bar donne ici 1,92 kg/h et 22,7 kW de brûleur, proche des 1,9 kg/h et 22,4 kW des tableaux courants.</li>
+        <li>Contrôle avec les fiches Danfoss (gicleurs OD, point de définition EN à 10 bar, 3,4 cSt, 840 kg/m³) : un 0,50 gph y est donné pour 1,87 kg/h ; le calcul donne ici 1,90 kg/h, soit un écart d'environ 2 %, dans la tolérance des gicleurs.</li>
+        <li>La correction (0 % par défaut) sert à tenir compte d'un écart connu, par exemple une ligne gicleur préchauffée qui réduit le débit. Elle ne remplace pas une mesure.</li>
       </ul>
       <p><strong>Puissances</strong><br>puissance brûleur = débit (kg/h) × 11,86 ; puissance utile = puissance brûleur × rendement.</p>
       <p>Ces formules ne donnent ni l'angle du gicleur (45°, 60°, 80°), ni son type de jet (S, H, B), ni le réglage d'air : ils dépendent du brûleur et du foyer, et se valident à l'analyse de combustion.</p>
@@ -109,7 +120,7 @@
     <p>Après la première visite, l'application fonctionne sans connexion.</p>
   </section>
 </main>
-<footer>Réglette brûleur fioul v1.0.0 · données locales uniquement · aucun envoi sur un serveur</footer>
+<footer>Réglette brûleur fioul v1.0.1 · données locales uniquement · aucun envoi sur un serveur</footer>
 <div id="toast" role="status" aria-live="polite"></div>
 <script src="app.js"></script>
 </body>
