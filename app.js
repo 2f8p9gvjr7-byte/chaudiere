@@ -1,5 +1,5 @@
 "use strict";
-const APP_VERSION = "1.0.5";
+const APP_VERSION = "1.0.6";
 const PUMP_MIN = 7, PUMP_MAX = 14; // plage de réglage courante des pompes de brûleur domestique (bar)
 const PCI = 11.86;              // kWh/kg, PCI fioul domestique (~42,7 MJ/kg)
 const DENSITY = 0.84;           // kg/L
@@ -352,8 +352,24 @@ const saveAuto=()=>localStorage.setItem(AUTO_KEY,JSON.stringify(auto));
 const HYST=3, CONFIRM_MS=4000;
 let listening=false, audioCtx=null, stream=null, analyser=null, buf=null, sampler=null;
 let level=null, heard=null, cand=null, calib=null;
+const HIST_MAX=1800; let hist=[], lastHist=0; // une valeur par seconde, 30 minutes
+function drawHist(){
+  const c=$("hist"); if(!c||c.offsetParent===null) return;
+  const dpr=window.devicePixelRatio||1, W=c.clientWidth, H=c.clientHeight;
+  if(c.width!==W*dpr){ c.width=W*dpr; c.height=H*dpr; }
+  const g=c.getContext("2d"); g.setTransform(dpr,0,0,dpr,0,0); g.clearRect(0,0,W,H);
+  const lo=-90, hi=0, y=v=>H-(Math.max(lo,Math.min(hi,v))-lo)/(hi-lo)*H;
+  const n=hist.length; if(!n) return;
+  const span=Math.max(60,(hist[n-1].t-hist[0].t)/1000), x=t=>W-((hist[n-1].t-t)/1000)/span*W;
+  g.fillStyle="rgba(194,65,12,.15)";
+  for(let i=0;i<n;i++) if(hist[i].on){ const x0=x(hist[i].t), x1=i+1<n?x(hist[i+1].t):W; g.fillRect(x0,0,Math.max(1,x1-x0),H); }
+  g.strokeStyle="#292524"; g.setLineDash([4,3]); g.beginPath(); g.moveTo(0,y(auto.thr)); g.lineTo(W,y(auto.thr)); g.stroke(); g.setLineDash([]);
+  g.strokeStyle="#c2410c"; g.lineWidth=2; g.beginPath();
+  hist.forEach((h,i)=>{ const X=x(h.t), Y=y(h.v); i?g.lineTo(X,Y):g.moveTo(X,Y); }); g.stroke();
+  $("hist-span").textContent=`Dernières ${Math.round(span/60)} min · trait pointillé = seuil · zones colorées = brûleur détecté`;
+}
 $("thr-num").value=auto.thr; $("thr-range").value=auto.thr; $("prevent-num").value=auto.prevent;
-bindPair("thr-range","thr-num",()=>{ const v=parseFloat($("thr-num").value); if(Number.isFinite(v)){ auto.thr=v; saveAuto(); } renderMeter(); });
+bindPair("thr-range","thr-num",()=>{ const v=parseFloat($("thr-num").value); if(Number.isFinite(v)){ auto.thr=v; saveAuto(); } renderMeter(); drawHist(); });
 $("prevent-num").addEventListener("input",()=>{ const v=parseFloat($("prevent-num").value); if(Number.isFinite(v)&&v>=0){ auto.prevent=v; saveAuto(); } });
 
 function renderMeter(){
@@ -378,11 +394,19 @@ function sample(){
       $("thr-num").value=auto.thr; $("thr-range").value=auto.thr; saveAuto();
       toast(auto.quiet!=null&&auto.loud!=null&&auto.loud<=auto.quiet+2 ? "Peu de différence entre marche et arrêt : rapprochez le téléphone du brûleur." : `Calibrage enregistré. Seuil réglé à ${auto.thr} dB.`);
       calib=null; } }
-  const want = level>auto.thr+HYST/2 ? "on" : level<auto.thr-HYST/2 ? "off" : heard;
-  if(heard==null){ if(!cand||cand.state!==want) cand={state:want,since:now}; else if(now-cand.since>=CONFIRM_MS){ heard=want; cand=null; if(heard==="off") markStop(now); } }
-  else if(want!==heard){ if(!cand||cand.state!==want) cand={state:want,since:now};
-    else if(now-cand.since>=CONFIRM_MS){ heard=want; const t=cand.since; cand=null; if(heard==="on") markRun(t,auto.prevent); else markStop(t); } }
-  else cand=null;
+  // want : "on" au-dessus du seuil, "off" en dessous, null dans la zone de tolérance (on ne conclut rien et on n'annule rien)
+  const want = level>auto.thr+HYST/2 ? "on" : level<auto.thr-HYST/2 ? "off" : null;
+  if(want){
+    if(want===heard) cand=null;
+    else if(!cand||cand.state!==want) cand={state:want,since:now};
+    else if(now-cand.since>=CONFIRM_MS){
+      const first=heard==null, t=cand.since; heard=want; cand=null;
+      hist.forEach(h=>{ if(h.t>=t) h.on=(heard==="on"); }); // la courbe colore depuis le vrai début du changement
+      if(first){ if(heard==="off") markStop(now); }
+      else if(heard==="on") markRun(t,auto.prevent); else markStop(t);
+    }
+  }
+  if(now-lastHist>=1000){ lastHist=now; hist.push({t:now,v:level,on:heard==="on"}); if(hist.length>HIST_MAX) hist.shift(); drawHist(); }
   renderMeter();
 }
 async function startListening(){
@@ -392,7 +416,7 @@ async function startListening(){
   audioCtx=new (window.AudioContext||window.webkitAudioContext)(); await audioCtx.resume();
   analyser=audioCtx.createAnalyser(); analyser.fftSize=2048; buf=new Float32Array(analyser.fftSize);
   audioCtx.createMediaStreamSource(stream).connect(analyser);
-  listening=true; level=null; heard=null; cand=null; chrono=null; saveChrono();
+  listening=true; level=null; heard=null; cand=null; chrono=null; saveChrono(); hist=[]; lastHist=0;
   sampler=setInterval(sample,100);
   $("auto-box").hidden=false; $("auto-btn").textContent="⏹️ Arrêter l'écoute"; $("auto-btn").classList.add("run");
   startTick(); renderMeter();

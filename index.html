@@ -13,7 +13,7 @@
 </head>
 <body>
 <header>
-  <div class="brand"><img src="icon-192.png" alt="" width="54" height="54"><div><h1>Réglette brûleur fioul</h1><p>Le calcul de la réglette de Jacques, en gros chiffres · <span id="version">v1.0.5</span></p></div></div>
+  <div class="brand"><img src="icon-192.png" alt="" width="54" height="54"><div><h1>Réglette brûleur fioul</h1><p>Le calcul de la réglette de Jacques, en gros chiffres · <span id="version">v1.0.6</span></p></div></div>
 </header>
 <main>
   <section class="warning" role="note"><strong>⚠️ Aide au calcul seulement.</strong> Le réglage final doit être validé par un professionnel avec une analyse de combustion (CO₂/O₂, indice de noircissement). Ne modifiez pas un brûleur sans compétence : risque de suie, de monoxyde de carbone et de panne.</section>
@@ -102,6 +102,9 @@
     <div id="auto-box" hidden>
       <div class="meter"><div id="meter-bar"></div><div id="meter-thr"></div></div>
       <p id="auto-status" class="status">—</p>
+      <canvas id="hist" class="hist" aria-label="Courbe du niveau sonore"></canvas>
+      <p id="hist-span" class="hint">La courbe du niveau sonore apparaît ici au fil des secondes.</p>
+      <p class="hint"><b>Pour vérifier :</b> pendant une marche, la courbe doit rester nettement au-dessus du pointillé du début à la fin. Si elle redescend petit à petit alors que le brûleur tourne encore, c'est le téléphone qui baisse lui-même la sensibilité du micro : rapprochez-le du brûleur et placez le seuil plus bas, juste au-dessus du niveau d'arrêt.</p>
       <p class="hint"><b>Calibrage (une fois) :</b> touchez le premier bouton pendant que le brûleur est à l'arrêt, le second pendant qu'il tourne. Le seuil se règle tout seul entre les deux.</p>
       <div class="cal"><button id="cal-quiet" type="button">🤫 Il est à l'arrêt</button><button id="cal-loud" type="button">🔥 Il tourne</button></div>
       <p id="auto-calib" class="hint">—</p>
@@ -192,7 +195,7 @@
     <p>Après la première visite, l'application fonctionne sans connexion.</p>
   </section>
 </main>
-<footer>Réglette brûleur fioul v1.0.5 · données locales uniquement · aucun envoi sur un serveur</footer>
+<footer>Réglette brûleur fioul v1.0.6 · données locales uniquement · aucun envoi sur un serveur</footer>
 <div id="toast" role="status" aria-live="polite"></div>
 <script src="app.js"></script>
 </body>
