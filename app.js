@@ -1,5 +1,6 @@
 "use strict";
-const APP_VERSION = "1.0.1";
+const APP_VERSION = "1.0.4";
+const PUMP_MIN = 7, PUMP_MAX = 14; // plage de réglage courante des pompes de brûleur domestique (bar)
 const PCI = 11.86;              // kWh/kg, PCI fioul domestique (~42,7 MJ/kg)
 const DENSITY = 0.84;           // kg/L
 const L_PER_USGAL = 3.785;      // litres par gallon US
@@ -46,10 +47,19 @@ function blank(ids){ ids.forEach(id=>{ $(id).textContent="—"; }); }
 
 function updateChoose(){
   const v=readChoose();
-  if(!v){ blank(["choose-gph","choose-kg","choose-l","choose-burner"]); $("standards").innerHTML='<p class="hint">Complétez les valeurs ci-dessus (puissance, rendement entre 1 et 100 %, pression, correction).</p>'; return; }
+  if(!v){ blank(["choose-gph","choose-kg","choose-l","choose-burner","choose-std","choose-std-note"]); $("standards").innerHTML='<p class="hint">Complétez les valeurs ci-dessus (puissance, rendement entre 1 et 100 %, pression, correction).</p>'; return; }
   const {p,e,pr,c}=v;
   const r=nozzleForPower(p,e,pr,c);
   $("choose-gph").textContent=fmt(r.gph,2);
+  // gicleur standard conseillé : parmi ceux dont la pression nécessaire reste dans la plage d'une pompe,
+  // celui qui demande la pression la plus proche de celle choisie
+  const opts=STANDARDS.map(g=>({g,need:pr*Math.pow(r.gph/g,2)}));
+  const inRange=opts.filter(o=>o.need>=PUMP_MIN&&o.need<=PUMP_MAX);
+  const best=(inRange.length?inRange:opts).reduce((a,o)=>Math.abs(o.need-pr)<Math.abs(a.need-pr)?o:a);
+  $("choose-std").textContent=`${fmt(best.g,2)} gph`;
+  $("choose-std-note").textContent=inRange.length
+    ? `réglé à ${fmt(best.need,1)} bar pour ${fmt(p,1)} kW utiles`
+    : `aucune taille standard n'atteint ${fmt(p,1)} kW entre ${PUMP_MIN} et ${PUMP_MAX} bar`;
   $("choose-kg").textContent=fmt(r.kg,2);
   $("choose-l").textContent=fmt(r.litres,2);
   $("choose-burner").textContent=fmt(r.burnerKw,1);
@@ -57,14 +67,19 @@ function updateChoose(){
   $("standards").innerHTML=near.map(g=>{
     const f=flowFromNozzle(g,pr,c), useful=f.burnerKw*e/100;
     const closest=Math.abs(g-r.gph)===Math.min(...near.map(x=>Math.abs(x-r.gph)));
-    return `<button type="button" class="standard${closest?" near":""}" data-gph="${g}"><span><b>${fmt(g,2)} gph</b>${closest?" · le plus proche":""}</span><span>${fmt(f.kg,2)} kg/h</span><span class="useful"><b>${fmt(useful,1)} kW</b> utiles</span></button>`;
+    // pression qui donnerait exactement la puissance demandée avec ce gicleur (débit ∝ gph × √pression)
+    const need=pr*Math.pow(r.gph/g,2);
+    const ok=need>=PUMP_MIN && need<=PUMP_MAX;
+    const press=`<span class="press${ok?"":" out"}">Pour ${fmt(p,1)} kW pile : <b>${fmt(need,1)} bar</b>${ok?"":" · hors plage habituelle d'une pompe"}</span>`;
+    return `<button type="button" class="standard${closest?" near":""}" data-gph="${g}" data-need="${need}"><span><b>${fmt(g,2)} gph</b>${closest?" · le plus proche":""}</span><span>${fmt(f.kg,2)} kg/h</span><span class="useful"><b>${fmt(useful,1)} kW</b> utiles à ${fmt(pr,1)} bar</span>${press}</button>`;
   }).join("");
   document.querySelectorAll(".standard").forEach(b=>b.addEventListener("click",()=>{
     $("gph-num").value=b.dataset.gph; $("gph-range").value=b.dataset.gph;
-    $("press2-num").value=pr; $("press2-range").value=pr;
+    const n=parseFloat(b.dataset.need), usePr=(n>=PUMP_MIN&&n<=PUMP_MAX)?Math.round(n*10)/10:pr;
+    $("press2-num").value=usePr; $("press2-range").value=usePr;
     $("eff2-num").value=e; $("eff2-range").value=e;
     $("corr2-num").value=c; $("corr2-range").value=Math.min(10,Math.max(-20,c));
-    showMode("check"); updateCheck();
+    saveSettings(); showMode("check"); updateCheck();
   }));
 }
 function updateCheck(){
@@ -76,16 +91,32 @@ function updateCheck(){
   $("check-kg").textContent=fmt(f.kg,2);
   $("check-l").textContent=fmt(f.litres,2);
   $("check-burner").textContent=fmt(f.burnerKw,1);
+  if(typeof updateConso==="function") updateConso();
 }
 function showMode(mode){
-  const choose=mode==="choose";
-  $("panel-choose").hidden=!choose; $("panel-check").hidden=choose;
-  $("tab-choose").classList.toggle("active",choose);
-  $("tab-check").classList.toggle("active",!choose);
+  ["choose","check","conso"].forEach(m=>{
+    $("panel-"+m).hidden=(m!==mode);
+    $("tab-"+m).classList.toggle("active",m===mode);
+  });
+  if(mode==="conso") updateConso();
 }
 $("tab-choose").addEventListener("click",()=>showMode("choose"));
 $("tab-check").addEventListener("click",()=>showMode("check"));
+$("tab-conso").addEventListener("click",()=>showMode("conso"));
 bindPair("power-range","power-num",updateChoose);
+/* Les réglages saisis sont gardés sur l'appareil, pour les retrouver à la prochaine ouverture */
+const SETTINGS_KEY="reglette-bruleur-reglages-v1";
+const SETTING_PAIRS=[["power-range","power-num"],["eff1-range","eff1-num"],["press1-range","press1-num"],["corr1-range","corr1-num"],
+  ["gph-range","gph-num"],["press2-range","press2-num"],["eff2-range","eff2-num"],["corr2-range","corr2-num"]];
+(function restoreSettings(){
+  let saved; try{ saved=JSON.parse(localStorage.getItem(SETTINGS_KEY))||{}; }catch(e){ saved={}; }
+  SETTING_PAIRS.forEach(([r,n])=>{ const v=saved[n]; if(Number.isFinite(v)){ $(n).value=v; $(r).value=Math.min(parseFloat($(r).max),Math.max(parseFloat($(r).min),v)); } });
+})();
+function saveSettings(){
+  const out={}; SETTING_PAIRS.forEach(([,n])=>{ const v=parseFloat($(n).value); if(Number.isFinite(v)) out[n]=v; });
+  localStorage.setItem(SETTINGS_KEY,JSON.stringify(out));
+}
+SETTING_PAIRS.forEach(([r,n])=>{ $(r).addEventListener("input",saveSettings); $(n).addEventListener("input",saveSettings); });
 bindPair("eff1-range","eff1-num",updateChoose);
 bindPair("press1-range","press1-num",updateChoose);
 bindPair("corr1-range","corr1-num",updateChoose);
@@ -95,7 +126,7 @@ bindPair("eff2-range","eff2-num",updateCheck);
 bindPair("corr2-range","corr2-num",updateCheck);
 $("gph-chips").innerHTML=STANDARDS.slice(2,11).map(g=>`<button type="button" data-g="${g}">${fmt(g,2)}</button>`).join("");
 document.querySelectorAll("#gph-chips button").forEach(b=>b.addEventListener("click",()=>{
-  $("gph-num").value=b.dataset.g; $("gph-range").value=b.dataset.g; updateCheck();
+  $("gph-num").value=b.dataset.g; $("gph-range").value=b.dataset.g; saveSettings(); updateCheck();
 }));
 
 /* ---------- Historique local ---------- */
@@ -205,8 +236,108 @@ $("import-file").addEventListener("change",async ev=>{
   box.append(merge,cancel);
 });
 
+
+/* ---------- Consommation (cycles marche / arrêt) ---------- */
+const CYCLES_KEY="reglette-bruleur-cycles-v1", CHRONO_KEY="reglette-bruleur-chrono-v1", PRICE_KEY="reglette-bruleur-prix-v1", USED_KEY="reglette-bruleur-cycles-used-v1";
+const validCycle=c=>c&&Number.isFinite(c.run)&&Number.isFinite(c.rest)&&c.run>=0&&c.rest>=0&&(c.run+c.rest)>0;
+function loadJSON(key,fallback){ try{ const v=JSON.parse(localStorage.getItem(key)); return v??fallback; }catch(e){ return fallback; } }
+let cycles=(loadJSON(CYCLES_KEY,[])||[]).filter(validCycle);
+let chrono=loadJSON(CHRONO_KEY,null); // {phase:"run"|"rest", start:ms, runSec?}
+const saveCycles=()=>localStorage.setItem(CYCLES_KEY,JSON.stringify(cycles));
+const saveChrono=()=>chrono?localStorage.setItem(CHRONO_KEY,JSON.stringify(chrono)):localStorage.removeItem(CHRONO_KEY);
+const mmss=sec=>{ sec=Math.max(0,Math.round(sec)); const m=Math.floor(sec/60), s2=sec%60; return `${m}:${String(s2).padStart(2,"0")}`; };
+function hm(sec){ const h=Math.floor(sec/3600), m=Math.round((sec%3600)/60); return h?`${h} h ${String(m).padStart(2,"0")}`:`${m} min`; }
+
+const savedPrice=parseFloat(localStorage.getItem(PRICE_KEY)); if(Number.isFinite(savedPrice)) $("price").value=savedPrice;
+const savedUsed=localStorage.getItem(USED_KEY); if(savedUsed!==null) $("cycles-used").value=savedUsed;
+$("price").addEventListener("input",()=>{ const v=parseFloat($("price").value); if(Number.isFinite(v)) localStorage.setItem(PRICE_KEY,v); updateConso(); });
+$("cycles-used").addEventListener("change",()=>{ localStorage.setItem(USED_KEY,$("cycles-used").value); updateConso(); });
+$("conso-edit").addEventListener("click",()=>showMode("check"));
+
+function usedRange(){ const n=parseInt($("cycles-used").value,10)||0; return n&&n<cycles.length ? cycles.length-n : 0; }
+function renderCycles(){
+  const box=$("cycles");
+  if(!cycles.length){ box.innerHTML='<p class="hint">Aucun cycle pour le moment.</p>'; return; }
+  const from=usedRange(); box.innerHTML="";
+  cycles.forEach((c,i)=>{
+    const row=document.createElement("div"); row.className="cycle"+(i<from?" off":"");
+    const pct=100*c.run/(c.run+c.rest);
+    row.innerHTML=`<b>${i+1}</b><span>🔥 ${mmss(c.run)}</span><span>💤 ${mmss(c.rest)}</span><span class="pct">${fmt(pct,1)} %</span>`;
+    const del=document.createElement("button"); del.type="button"; del.textContent="✕"; del.setAttribute("aria-label",`Supprimer le cycle ${i+1}`);
+    del.addEventListener("click",()=>{ const [removed]=cycles.splice(i,1); saveCycles(); updateConso();
+      toast(`Cycle ${i+1} supprimé.`,"Annuler",()=>{ cycles.splice(i,0,removed); saveCycles(); updateConso(); }); });
+    row.appendChild(del); box.appendChild(row);
+  });
+}
+function updateConso(){
+  renderCycles();
+  const v=readCheck();
+  const ids=["conso-lh","conso-duty","conso-day","conso-month","conso-kw","conso-ckwh","conso-span"];
+  let f=null;
+  if(v){ f=flowFromNozzle(v.g,v.pr,v.c);
+    $("conso-setting").textContent=`Gicleur ${fmt(v.g,2)} gph à ${fmt(v.pr,1)} bar${v.c?`, correction ${fmt(v.c,0)} %`:""} → ${fmt(f.litres,2)} L/h quand il tourne`;
+  } else $("conso-setting").textContent="Réglage du mode 2 incomplet : complétez-le d'abord.";
+  const used=cycles.slice(usedRange());
+  const run=used.reduce((a,c)=>a+c.run,0), tot=used.reduce((a,c)=>a+c.run+c.rest,0);
+  const price=parseFloat($("price").value);
+  if(!f||!tot){ blank(ids); $("conso-day-eur").textContent="—"; $("conso-month-eur").textContent="—"; return; }
+  const duty=run/tot, lh=f.litres*duty, day=lh*24, month=day*30;
+  $("conso-lh").textContent=fmt(lh,2);
+  $("conso-duty").textContent=fmt(duty*100,1);
+  $("conso-day").textContent=`${fmt(day,1)} L`;
+  $("conso-month").textContent=`${fmt(month,0)} L`;
+  const okP=Number.isFinite(price)&&price>=0;
+  $("conso-day-eur").textContent=okP?`soit ${fmt(day*price,2)} €`:"prix ?";
+  $("conso-month-eur").textContent=okP?`soit ${fmt(month*price,0)} €`:"prix ?";
+  $("conso-kw").textContent=fmt(f.burnerKw*v.e/100*duty,1);
+  const kwhPerL=DENSITY*PCI*v.e/100;
+  $("conso-ckwh").textContent=okP?fmt(price/kwhPerL,3):"—";
+  $("conso-span").textContent=hm(tot);
+}
+function readMs(minId,secId){ const m=parseFloat($(minId).value)||0, s2=parseFloat($(secId).value)||0; return (m<0||s2<0)?NaN:m*60+s2; }
+$("cycle-add").addEventListener("click",()=>{
+  const run=readMs("run-min","run-sec"), rest=readMs("rest-min","rest-sec");
+  if(!validCycle({run,rest})||run<=0){ toast("Saisissez au moins un temps de marche (minutes et/ou secondes)."); return; }
+  cycles.push({run,rest,date:new Date().toISOString()}); saveCycles(); updateConso();
+  ["run-min","run-sec","rest-min","rest-sec"].forEach(id=>$(id).value="");
+  toast(`Cycle ${cycles.length} ajouté : marche ${mmss(run)}, arrêt ${mmss(rest)}.`);
+});
+$("cycles-clear").addEventListener("click",()=>{
+  if(!cycles.length){ toast("Il n'y a aucun cycle à effacer."); return; }
+  const old=cycles; cycles=[]; saveCycles(); updateConso();
+  toast("Cycles effacés.","Annuler",()=>{ cycles=old; saveCycles(); updateConso(); });
+});
+
+/* Chrono : les temps sont calculés à partir de l'heure réelle, ils restent justes même si l'écran se met en veille */
+let wakeLock=null, tick=null;
+async function keepAwake(on){
+  try{ if(on&&"wakeLock" in navigator&&!wakeLock){ wakeLock=await navigator.wakeLock.request("screen"); wakeLock.addEventListener("release",()=>{ wakeLock=null; }); }
+       if(!on&&wakeLock){ await wakeLock.release(); wakeLock=null; } }catch(e){}
+}
+document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="visible"&&chrono) keepAwake(true); });
+function renderChrono(){
+  const b=$("chrono-btn");
+  $("chrono-cancel").hidden=!chrono;
+  b.classList.toggle("run",chrono?.phase==="run"); b.classList.toggle("rest",chrono?.phase==="rest");
+  if(!chrono){ b.textContent="▶️ Le brûleur démarre"; return; }
+  const el=(Date.now()-chrono.start)/1000;
+  b.textContent= chrono.phase==="run" ? `🔥 En marche depuis ${mmss(el)} · touchez quand il s'arrête` : `💤 À l'arrêt depuis ${mmss(el)} · touchez quand il redémarre`;
+}
+function startTick(){ clearInterval(tick); if(chrono){ tick=setInterval(renderChrono,500); keepAwake(true); } else keepAwake(false); renderChrono(); }
+$("chrono-btn").addEventListener("click",()=>{
+  const now=Date.now();
+  if(!chrono) chrono={phase:"run",start:now};
+  else if(chrono.phase==="run") chrono={phase:"rest",start:now,runSec:(now-chrono.start)/1000};
+  else { const rest=(now-chrono.start)/1000; cycles.push({run:chrono.runSec,rest,date:new Date().toISOString()}); saveCycles(); updateConso();
+    toast(`Cycle ${cycles.length} enregistré : marche ${mmss(chrono.runSec)}, arrêt ${mmss(rest)}.`);
+    chrono={phase:"run",start:now}; }
+  saveChrono(); startTick();
+});
+$("chrono-cancel").addEventListener("click",()=>{ chrono=null; saveChrono(); startTick(); toast("Chrono arrêté. Les cycles complets restent enregistrés."); });
+startTick();
+
 $("version").textContent="v"+APP_VERSION;
-updateChoose(); updateCheck(); renderHistory();
+updateChoose(); updateCheck(); updateConso(); renderHistory();
 if("serviceWorker" in navigator && location.protocol.startsWith("http")){
   navigator.serviceWorker.register("sw.js").catch(()=>{});
 }

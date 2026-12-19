@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#7c2d12">
-<meta name="description" content="Réglette moderne de réglage d'un brûleur fioul : choix du gicleur et vérification d'un réglage.">
+<meta name="description" content="Réglette moderne de réglage d'un brûleur fioul : choix du gicleur, vérification d'un réglage et consommation.">
 <title>Réglette brûleur fioul</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png" type="image/png">
@@ -13,7 +13,7 @@
 </head>
 <body>
 <header>
-  <div class="brand"><img src="icon-192.png" alt="" width="54" height="54"><div><h1>Réglette brûleur fioul</h1><p>Le calcul de la réglette de Jacques, en gros chiffres · <span id="version">v1.0.1</span></p></div></div>
+  <div class="brand"><img src="icon-192.png" alt="" width="54" height="54"><div><h1>Réglette brûleur fioul</h1><p>Le calcul de la réglette de Jacques, en gros chiffres · <span id="version">v1.0.4</span></p></div></div>
 </header>
 <main>
   <section class="warning" role="note"><strong>⚠️ Aide au calcul seulement.</strong> Le réglage final doit être validé par un professionnel avec une analyse de combustion (CO₂/O₂, indice de noircissement). Ne modifiez pas un brûleur sans compétence : risque de suie, de monoxyde de carbone et de panne.</section>
@@ -21,6 +21,7 @@
   <nav class="tabs" aria-label="Mode de calcul">
     <button id="tab-choose" class="tab active" type="button">1 · Choisir le gicleur</button>
     <button id="tab-check" class="tab" type="button">2 · Vérifier un réglage</button>
+    <button id="tab-conso" class="tab" type="button">3 · Consommation</button>
   </nav>
 
   <section id="panel-choose" class="panel">
@@ -42,14 +43,15 @@
       <div class="row"><input id="corr1-range" type="range" min="-20" max="10" step="1" value="0"><input id="corr1-num" type="number" min="-30" max="20" step="1" value="0" inputmode="decimal"></div>
       <p class="hint">Laissez 0 par défaut. Mettez une valeur négative seulement si vous connaissez l'écart réel (ligne gicleur préchauffée, débit mesuré, donnée du fabricant du brûleur).</p>
     </div>
-    <div class="result hero"><span>Gicleur calculé</span><strong id="choose-gph">—</strong><small>USgal/h (gph) à la pression choisie</small></div>
+    <div class="result hero"><span>Gicleur à monter</span><strong id="choose-std">—</strong><small id="choose-std-note">—</small></div>
+    <p class="hint">Les gicleurs n'existent qu'en tailles standard (0,55 · 0,60 · 0,65 · 0,75…). On prend la taille standard la plus proche, puis on ajuste la pression de la pompe pour obtenir la puissance exacte. Valeur théorique à la pression choisie : <b id="choose-gph">—</b> gph.</p>
     <div class="grid">
       <div class="result"><span>Débit fioul</span><strong id="choose-kg">—</strong><small>kg/h</small></div>
       <div class="result"><span>Débit fioul</span><strong id="choose-l">—</strong><small>litres/h</small></div>
       <div class="result"><span>Puissance brûleur</span><strong id="choose-burner">—</strong><small>kW avant rendement</small></div>
     </div>
     <h3>Gicleurs standards proches</h3>
-    <p class="hint">Touchez une ligne pour la vérifier dans le mode 2. La puissance utile suppose le rendement ci-dessus.</p>
+    <p class="hint">Pour chaque gicleur : la puissance qu'il donne à la pression choisie, et la pression de pompe qui donnerait exactement la puissance demandée. Touchez une ligne pour ouvrir ce gicleur dans le mode 2, réglé à cette pression.</p>
     <div id="standards" class="standards"></div>
     <button id="save-choose" class="primary" type="button">💾 Enregistrer ce calcul</button>
   </section>
@@ -83,6 +85,54 @@
     <button id="save-check" class="primary" type="button">💾 Enregistrer ce calcul</button>
   </section>
 
+
+  <section id="panel-conso" class="panel" hidden>
+    <h2>Combien de fioul la chaudière consomme</h2>
+    <p class="hint">Le débit du brûleur vient du réglage saisi dans le mode 2 (gicleur, pression, correction). On le multiplie par la part du temps où le brûleur tourne vraiment.</p>
+    <div class="setting"><span id="conso-setting">—</span><button id="conso-edit" type="button">Modifier le réglage</button></div>
+
+    <h3>Chronométrer en direct</h3>
+    <p class="hint">Touchez le gros bouton à chaque fois que le brûleur démarre ou s'arrête. L'écran reste allumé pendant le chrono si le téléphone le permet.</p>
+    <button id="chrono-btn" class="chrono" type="button">▶️ Le brûleur démarre</button>
+    <button id="chrono-cancel" type="button" hidden>⏹️ Arrêter le chrono (le cycle en cours n'est pas compté)</button>
+
+    <h3>Ou saisir les temps relevés</h3>
+    <div class="cycle-entry">
+      <div><label for="run-min">Marche</label><div class="ms"><input id="run-min" type="number" min="0" max="600" step="1" placeholder="min" inputmode="numeric"><span>min</span><input id="run-sec" type="number" min="0" max="59" step="1" placeholder="s" inputmode="numeric"><span>s</span></div></div>
+      <div><label for="rest-min">Arrêt</label><div class="ms"><input id="rest-min" type="number" min="0" max="600" step="1" placeholder="min" inputmode="numeric"><span>min</span><input id="rest-sec" type="number" min="0" max="59" step="1" placeholder="s" inputmode="numeric"><span>s</span></div></div>
+    </div>
+    <button id="cycle-add" class="primary" type="button">➕ Ajouter ce cycle</button>
+
+    <h3>Cycles relevés</h3>
+    <div id="cycles"></div>
+    <div class="control">
+      <label for="cycles-used">Cycles pris en compte</label>
+      <select id="cycles-used">
+        <option value="0">Tous les cycles</option>
+        <option value="3">Les 3 derniers</option>
+        <option value="2">Les 2 derniers</option>
+        <option value="1">Le dernier seulement</option>
+      </select>
+      <p class="hint">Au démarrage, la chaudière remonte la maison en température : les premiers cycles tournent plus longtemps. Pour le rythme stabilisé, gardez les derniers.</p>
+    </div>
+    <div class="control">
+      <label for="price">Prix du fioul <span>€ par litre</span></label>
+      <input id="price" type="number" min="0" max="10" step="0.01" value="1.60" inputmode="decimal">
+    </div>
+
+    <div class="result hero"><span>Consommation moyenne</span><strong id="conso-lh">—</strong><small>litres par heure</small></div>
+    <div class="grid">
+      <div class="result"><span>Brûleur en marche</span><strong id="conso-duty">—</strong><small>% du temps</small></div>
+      <div class="result"><span>Par jour</span><strong id="conso-day">—</strong><small id="conso-day-eur">—</small></div>
+      <div class="result"><span>Par mois (30 j)</span><strong id="conso-month">—</strong><small id="conso-month-eur">—</small></div>
+      <div class="result"><span>Chaleur moyenne fournie</span><strong id="conso-kw">—</strong><small>kW utiles</small></div>
+      <div class="result"><span>Prix de la chaleur</span><strong id="conso-ckwh">—</strong><small>€ par kWh utile</small></div>
+      <div class="result"><span>Durée mesurée</span><strong id="conso-span">—</strong><small>sur les cycles retenus</small></div>
+    </div>
+    <p class="hint">Les chiffres par jour et par mois supposent que ce rythme dure 24 h sur 24. La consommation réelle change avec la température dehors, la nuit, le thermostat et l'eau chaude : relevez à différents moments, ou comparez avec la jauge de la cuve.</p>
+    <button id="cycles-clear" class="danger" type="button">Effacer les cycles</button>
+  </section>
+
   <details class="panel">
     <summary>🧮 Comment ça calcule ?</summary>
     <div class="formula">
@@ -96,6 +146,7 @@
         <li>Contrôle avec les fiches Danfoss (gicleurs OD, point de définition EN à 10 bar, 3,4 cSt, 840 kg/m³) : un 0,50 gph y est donné pour 1,87 kg/h ; le calcul donne ici 1,90 kg/h, soit un écart d'environ 2 %, dans la tolérance des gicleurs.</li>
         <li>La correction (0 % par défaut) sert à tenir compte d'un écart connu, par exemple une ligne gicleur préchauffée qui réduit le débit. Elle ne remplace pas une mesure.</li>
       </ul>
+      <p><strong>Consommation</strong><br>part en marche = temps de marche ÷ (temps de marche + temps d'arrêt) ; consommation moyenne (L/h) = débit du gicleur (L/h) × part en marche.</p>
       <p><strong>Puissances</strong><br>puissance brûleur = débit (kg/h) × 11,86 ; puissance utile = puissance brûleur × rendement.</p>
       <p>Ces formules ne donnent ni l'angle du gicleur (45°, 60°, 80°), ni son type de jet (S, H, B), ni le réglage d'air : ils dépendent du brûleur et du foyer, et se valident à l'analyse de combustion.</p>
     </div>
@@ -120,7 +171,7 @@
     <p>Après la première visite, l'application fonctionne sans connexion.</p>
   </section>
 </main>
-<footer>Réglette brûleur fioul v1.0.1 · données locales uniquement · aucun envoi sur un serveur</footer>
+<footer>Réglette brûleur fioul v1.0.4 · données locales uniquement · aucun envoi sur un serveur</footer>
 <div id="toast" role="status" aria-live="polite"></div>
 <script src="app.js"></script>
 </body>
