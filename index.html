@@ -13,7 +13,7 @@
 </head>
 <body>
 <header>
-  <div class="brand"><img src="icon-192.png" alt="" width="54" height="54"><div><h1>Réglette brûleur fioul</h1><p>Le calcul de la réglette de Jacques, en gros chiffres · <span id="version">v1.0.4</span></p></div></div>
+  <div class="brand"><img src="icon-192.png" alt="" width="54" height="54"><div><h1>Réglette brûleur fioul</h1><p>Le calcul de la réglette de Jacques, en gros chiffres · <span id="version">v1.0.5</span></p></div></div>
 </header>
 <main>
   <section class="warning" role="note"><strong>⚠️ Aide au calcul seulement.</strong> Le réglage final doit être validé par un professionnel avec une analyse de combustion (CO₂/O₂, indice de noircissement). Ne modifiez pas un brûleur sans compétence : risque de suie, de monoxyde de carbone et de panne.</section>
@@ -96,6 +96,27 @@
     <button id="chrono-btn" class="chrono" type="button">▶️ Le brûleur démarre</button>
     <button id="chrono-cancel" type="button" hidden>⏹️ Arrêter le chrono (le cycle en cours n'est pas compté)</button>
 
+    <h3>Écoute automatique</h3>
+    <p class="hint">Posez un téléphone (un vieil iPhone convient) à côté du brûleur, branché sur son chargeur, l'appli ouverte. Le micro entend le brûleur démarrer et s'arrêter, et enregistre les cycles tout seul. Le son n'est ni enregistré ni envoyé : seul son niveau est mesuré.</p>
+    <button id="auto-btn" class="chrono" type="button">🎤 Démarrer l'écoute</button>
+    <div id="auto-box" hidden>
+      <div class="meter"><div id="meter-bar"></div><div id="meter-thr"></div></div>
+      <p id="auto-status" class="status">—</p>
+      <p class="hint"><b>Calibrage (une fois) :</b> touchez le premier bouton pendant que le brûleur est à l'arrêt, le second pendant qu'il tourne. Le seuil se règle tout seul entre les deux.</p>
+      <div class="cal"><button id="cal-quiet" type="button">🤫 Il est à l'arrêt</button><button id="cal-loud" type="button">🔥 Il tourne</button></div>
+      <p id="auto-calib" class="hint">—</p>
+      <div class="control">
+        <label for="thr-num">Seuil de détection <span>dB</span></label>
+        <div class="row"><input id="thr-range" type="range" min="-90" max="0" step="1" value="-45"><input id="thr-num" type="number" min="-100" max="0" step="1" value="-45" inputmode="decimal"></div>
+      </div>
+      <div class="control">
+        <label for="prevent-num">Préventilation à déduire <span>secondes</span></label>
+        <input id="prevent-num" type="number" min="0" max="120" step="1" value="0" inputmode="numeric">
+        <p class="hint">Au démarrage, le ventilateur souffle quelques secondes avant que le fioul arrive. Le micro l'entend déjà : chronométrez une fois ce délai (du bruit du moteur jusqu'au « wouf » de la flamme) et saisissez-le ici pour ne compter que le temps de flamme.</p>
+      </div>
+      <p class="hint">Un changement n'est validé qu'après 4 secondes, pour ignorer une porte qui claque ; l'heure retenue est bien celle du début du bruit ou du silence. Pour que l'écran ne se verrouille pas : Réglages › Luminosité et affichage › Verrouillage automatique › Jamais, le temps de la mesure.</p>
+    </div>
+
     <h3>Ou saisir les temps relevés</h3>
     <div class="cycle-entry">
       <div><label for="run-min">Marche</label><div class="ms"><input id="run-min" type="number" min="0" max="600" step="1" placeholder="min" inputmode="numeric"><span>min</span><input id="run-sec" type="number" min="0" max="59" step="1" placeholder="s" inputmode="numeric"><span>s</span></div></div>
@@ -171,7 +192,7 @@
     <p>Après la première visite, l'application fonctionne sans connexion.</p>
   </section>
 </main>
-<footer>Réglette brûleur fioul v1.0.4 · données locales uniquement · aucun envoi sur un serveur</footer>
+<footer>Réglette brûleur fioul v1.0.5 · données locales uniquement · aucun envoi sur un serveur</footer>
 <div id="toast" role="status" aria-live="polite"></div>
 <script src="app.js"></script>
 </body>

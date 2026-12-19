@@ -1,5 +1,5 @@
 "use strict";
-const APP_VERSION = "1.0.4";
+const APP_VERSION = "1.0.5";
 const PUMP_MIN = 7, PUMP_MAX = 14; // plage de réglage courante des pompes de brûleur domestique (bar)
 const PCI = 11.86;              // kWh/kg, PCI fioul domestique (~42,7 MJ/kg)
 const DENSITY = 0.84;           // kg/L
@@ -314,7 +314,7 @@ async function keepAwake(on){
   try{ if(on&&"wakeLock" in navigator&&!wakeLock){ wakeLock=await navigator.wakeLock.request("screen"); wakeLock.addEventListener("release",()=>{ wakeLock=null; }); }
        if(!on&&wakeLock){ await wakeLock.release(); wakeLock=null; } }catch(e){}
 }
-document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="visible"&&chrono) keepAwake(true); });
+document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="visible"&&(chrono||listening)) keepAwake(true); });
 function renderChrono(){
   const b=$("chrono-btn");
   $("chrono-cancel").hidden=!chrono;
@@ -323,18 +323,93 @@ function renderChrono(){
   const el=(Date.now()-chrono.start)/1000;
   b.textContent= chrono.phase==="run" ? `🔥 En marche depuis ${mmss(el)} · touchez quand il s'arrête` : `💤 À l'arrêt depuis ${mmss(el)} · touchez quand il redémarre`;
 }
-function startTick(){ clearInterval(tick); if(chrono){ tick=setInterval(renderChrono,500); keepAwake(true); } else keepAwake(false); renderChrono(); }
+function startTick(){ clearInterval(tick); if(chrono||listening){ tick=setInterval(renderChrono,500); keepAwake(true); } else keepAwake(false); renderChrono(); }
+/* Démarrage / arrêt du brûleur, à l'heure t (ms). prevent = secondes de préventilation à déduire (écoute automatique) */
+function markRun(t, prevent=0){
+  if(chrono?.phase==="rest" && Number.isFinite(chrono.runSec)){
+    const rest=(t-chrono.start)/1000, run=chrono.runSec;
+    const r2=Math.max(0,run-prevent), z2=rest+Math.min(run,prevent);
+    cycles.push({run:r2,rest:z2,date:new Date(t).toISOString()}); saveCycles(); updateConso();
+    toast(`Cycle ${cycles.length} enregistré : marche ${mmss(r2)}, arrêt ${mmss(z2)}.`);
+  }
+  chrono={phase:"run",start:t}; saveChrono(); startTick();
+}
+function markStop(t){
+  // sans démarrage connu (écoute lancée brûleur déjà allumé), on commence à compter à partir de cet arrêt
+  chrono = chrono?.phase==="run" ? {phase:"rest",start:t,runSec:(t-chrono.start)/1000} : {phase:"rest",start:t};
+  saveChrono(); startTick();
+}
 $("chrono-btn").addEventListener("click",()=>{
   const now=Date.now();
-  if(!chrono) chrono={phase:"run",start:now};
-  else if(chrono.phase==="run") chrono={phase:"rest",start:now,runSec:(now-chrono.start)/1000};
-  else { const rest=(now-chrono.start)/1000; cycles.push({run:chrono.runSec,rest,date:new Date().toISOString()}); saveCycles(); updateConso();
-    toast(`Cycle ${cycles.length} enregistré : marche ${mmss(chrono.runSec)}, arrêt ${mmss(rest)}.`);
-    chrono={phase:"run",start:now}; }
-  saveChrono(); startTick();
+  if(!chrono||chrono.phase==="rest") markRun(now); else markStop(now);
 });
-$("chrono-cancel").addEventListener("click",()=>{ chrono=null; saveChrono(); startTick(); toast("Chrono arrêté. Les cycles complets restent enregistrés."); });
-startTick();
+$("chrono-cancel").addEventListener("click",()=>{ if(listening) stopListening(); chrono=null; saveChrono(); startTick(); toast("Chrono arrêté. Les cycles complets restent enregistrés."); });
+
+/* ---------- Écoute automatique : le micro détecte le bruit du brûleur ---------- */
+const AUTO_KEY="reglette-bruleur-ecoute-v1";
+let auto=Object.assign({thr:-45,prevent:0,quiet:null,loud:null},loadJSON(AUTO_KEY,{}));
+const saveAuto=()=>localStorage.setItem(AUTO_KEY,JSON.stringify(auto));
+const HYST=3, CONFIRM_MS=4000;
+let listening=false, audioCtx=null, stream=null, analyser=null, buf=null, sampler=null;
+let level=null, heard=null, cand=null, calib=null;
+$("thr-num").value=auto.thr; $("thr-range").value=auto.thr; $("prevent-num").value=auto.prevent;
+bindPair("thr-range","thr-num",()=>{ const v=parseFloat($("thr-num").value); if(Number.isFinite(v)){ auto.thr=v; saveAuto(); } renderMeter(); });
+$("prevent-num").addEventListener("input",()=>{ const v=parseFloat($("prevent-num").value); if(Number.isFinite(v)&&v>=0){ auto.prevent=v; saveAuto(); } });
+
+function renderMeter(){
+  const pct=v=>Math.max(0,Math.min(100,(v+90)/90*100));
+  $("meter-bar").style.width=level==null?"0%":pct(level)+"%";
+  $("meter-thr").style.left=pct(auto.thr)+"%";
+  $("meter-bar").classList.toggle("on",heard==="on");
+  const st= heard==null ? "j'écoute…" : heard==="on" ? "🔥 brûleur entendu" : "💤 silence";
+  $("auto-status").textContent=`Niveau : ${level==null?"—":fmt(level,0)} dB · seuil : ${fmt(auto.thr,0)} dB · ${cand?"changement en cours de confirmation…":st}`;
+  const cal=[]; if(auto.quiet!=null) cal.push(`arrêt ${fmt(auto.quiet,0)} dB`); if(auto.loud!=null) cal.push(`marche ${fmt(auto.loud,0)} dB`);
+  $("auto-calib").textContent=cal.length?`Calibrage : ${cal.join(" · ")}`:"Pas encore calibré.";
+}
+function sample(){
+  analyser.getFloatTimeDomainData(buf);
+  let sum=0; for(let i=0;i<buf.length;i++) sum+=buf[i]*buf[i];
+  const db=20*Math.log10(Math.sqrt(sum/buf.length)+1e-9);
+  level = level==null ? db : level*0.7+db*0.3;
+  const now=Date.now();
+  if(calib){ calib.vals.push(level); if(now>=calib.until){ const avg=calib.vals.reduce((a,b)=>a+b,0)/calib.vals.length; auto[calib.kind]=avg;
+      if(auto.quiet!=null&&auto.loud!=null&&auto.loud>auto.quiet+2) auto.thr=Math.round((auto.quiet+auto.loud)/2);
+      else if(calib.kind==="quiet") auto.thr=Math.round(avg+8);
+      $("thr-num").value=auto.thr; $("thr-range").value=auto.thr; saveAuto();
+      toast(auto.quiet!=null&&auto.loud!=null&&auto.loud<=auto.quiet+2 ? "Peu de différence entre marche et arrêt : rapprochez le téléphone du brûleur." : `Calibrage enregistré. Seuil réglé à ${auto.thr} dB.`);
+      calib=null; } }
+  const want = level>auto.thr+HYST/2 ? "on" : level<auto.thr-HYST/2 ? "off" : heard;
+  if(heard==null){ if(!cand||cand.state!==want) cand={state:want,since:now}; else if(now-cand.since>=CONFIRM_MS){ heard=want; cand=null; if(heard==="off") markStop(now); } }
+  else if(want!==heard){ if(!cand||cand.state!==want) cand={state:want,since:now};
+    else if(now-cand.since>=CONFIRM_MS){ heard=want; const t=cand.since; cand=null; if(heard==="on") markRun(t,auto.prevent); else markStop(t); } }
+  else cand=null;
+  renderMeter();
+}
+async function startListening(){
+  try{
+    stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+  }catch(e){ toast("Micro inaccessible : autorisez le micro pour cette page (il faut aussi qu'elle soit ouverte en https)."); return; }
+  audioCtx=new (window.AudioContext||window.webkitAudioContext)(); await audioCtx.resume();
+  analyser=audioCtx.createAnalyser(); analyser.fftSize=2048; buf=new Float32Array(analyser.fftSize);
+  audioCtx.createMediaStreamSource(stream).connect(analyser);
+  listening=true; level=null; heard=null; cand=null; chrono=null; saveChrono();
+  sampler=setInterval(sample,100);
+  $("auto-box").hidden=false; $("auto-btn").textContent="⏹️ Arrêter l'écoute"; $("auto-btn").classList.add("run");
+  startTick(); renderMeter();
+}
+function stopListening(){
+  clearInterval(sampler); sampler=null; listening=false; calib=null;
+  try{ stream?.getTracks().forEach(tr=>tr.stop()); audioCtx?.close(); }catch(e){}
+  stream=null; audioCtx=null; heard=null; cand=null;
+  $("auto-btn").textContent="🎤 Démarrer l'écoute"; $("auto-btn").classList.remove("run");
+  chrono=null; saveChrono(); startTick(); renderMeter();
+}
+$("auto-btn").addEventListener("click",()=>{ listening ? (stopListening(), toast("Écoute arrêtée. Les cycles complets restent enregistrés.")) : startListening(); });
+function calibrate(kind){ if(!listening){ toast("Démarrez d'abord l'écoute."); return; } calib={kind,until:Date.now()+3000,vals:[]}; toast(kind==="quiet"?"Mesure du silence pendant 3 secondes…":"Mesure du bruit du brûleur pendant 3 secondes…"); }
+$("cal-quiet").addEventListener("click",()=>calibrate("quiet"));
+$("cal-loud").addEventListener("click",()=>calibrate("loud"));
+// une écoute ne survit pas à une fermeture de page : on ne garde pas un chrono « automatique » orphelin
+startTick(); renderMeter();
 
 $("version").textContent="v"+APP_VERSION;
 updateChoose(); updateCheck(); updateConso(); renderHistory();
