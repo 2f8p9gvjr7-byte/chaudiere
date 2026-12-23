@@ -13,7 +13,7 @@
 </head>
 <body>
 <header>
-  <div class="brand"><img src="icon-192.png" alt="" width="54" height="54"><div><h1>Réglette brûleur fioul</h1><p>Le calcul de la réglette de Jacques, en gros chiffres · <span id="version">v1.0.6</span></p></div></div>
+  <div class="brand"><img src="icon-192.png" alt="" width="54" height="54"><div><h1>Réglette brûleur fioul</h1><p>Le calcul de la réglette de Jacques, en gros chiffres · <span id="version">v1.0.7</span></p></div></div>
 </header>
 <main>
   <section class="warning" role="note"><strong>⚠️ Aide au calcul seulement.</strong> Le réglage final doit être validé par un professionnel avec une analyse de combustion (CO₂/O₂, indice de noircissement). Ne modifiez pas un brûleur sans compétence : risque de suie, de monoxyde de carbone et de panne.</section>
@@ -178,11 +178,11 @@
 
   <section class="panel">
     <h2>Historique sur cet appareil</h2>
-    <p class="hint">Les calculs enregistrés restent uniquement dans ce navigateur (localStorage). Ils ne suivent pas d'un téléphone à l'autre : utilisez l'export puis l'import pour les déplacer.</p>
+    <p class="hint">Les calculs enregistrés restent uniquement dans ce navigateur (localStorage). Ils ne suivent pas d'un téléphone à l'autre. Pour les déplacer, par exemple de l'iPhone qui écoute le brûleur vers votre téléphone : « Exporter » sur le premier (le fichier contient les calculs enregistrés et les cycles de consommation), envoyez-vous le fichier, puis « Importer un fichier » sur le second.</p>
     <div id="history"></div>
     <div class="actions">
-      <button id="export" type="button">⬇️ Exporter (JSON)</button>
-      <label class="file-btn">⬆️ Importer (JSON)<input id="import-file" type="file" accept="application/json,.json" hidden></label>
+      <button id="export" type="button">⬇️ Exporter calculs et cycles</button>
+      <label class="file-btn">⬆️ Importer un fichier<input id="import-file" type="file" accept="application/json,.json" hidden></label>
       <button id="clear" class="danger" type="button">Effacer tout l'historique</button>
     </div>
     <div id="import-preview" hidden></div>
@@ -195,7 +195,7 @@
     <p>Après la première visite, l'application fonctionne sans connexion.</p>
   </section>
 </main>
-<footer>Réglette brûleur fioul v1.0.6 · données locales uniquement · aucun envoi sur un serveur</footer>
+<footer>Réglette brûleur fioul v1.0.7 · données locales uniquement · aucun envoi sur un serveur</footer>
 <div id="toast" role="status" aria-live="polite"></div>
 <script src="app.js"></script>
 </body>

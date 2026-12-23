@@ -1,5 +1,5 @@
 "use strict";
-const APP_VERSION = "1.0.6";
+const APP_VERSION = "1.0.7";
 const PUMP_MIN = 7, PUMP_MAX = 14; // plage de réglage courante des pompes de brûleur domestique (bar)
 const PCI = 11.86;              // kWh/kg, PCI fioul domestique (~42,7 MJ/kg)
 const DENSITY = 0.84;           // kg/L
@@ -209,27 +209,36 @@ $("clear").addEventListener("click",()=>{
   toast("Historique effacé.","Annuler",()=>{ history=old; saveHistory(history); renderHistory(); });
 });
 $("export").addEventListener("click",()=>{
-  const payload={app:"reglette-bruleur",version:APP_VERSION,exportedAt:new Date().toISOString(),entries:history};
+  // calculs enregistrés + cycles de consommation + prix du fioul (le calibrage du micro reste propre à chaque téléphone)
+  const payload={app:"reglette-bruleur",version:APP_VERSION,exportedAt:new Date().toISOString(),
+    entries:history, cycles:(typeof cycles!=="undefined"?cycles:[]), price:parseFloat($("price").value)};
   const a=document.createElement("a");
   a.href=URL.createObjectURL(new Blob([JSON.stringify(payload,null,2)],{type:"application/json"}));
-  a.download="reglette-bruleur-historique.json"; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+  const d=new Date(), stamp=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+  a.download=`reglette-bruleur-${stamp}.json`; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+  toast(`Export : ${history.length} calcul(s) et ${cycles.length} cycle(s).`);
 });
+const cycleKey=c=>`${c.date||""}|${Math.round(c.run)}|${Math.round(c.rest)}`;
 $("import-file").addEventListener("change",async ev=>{
   const file=ev.target.files[0]; ev.target.value=""; if(!file) return;
   let data; try{ data=JSON.parse(await file.text()); }catch(e){ toast("Fichier illisible : ce n'est pas du JSON valide."); return; }
-  const entries=Array.isArray(data)?data:data.entries;
-  if(!Array.isArray(entries) || !entries.every(validEntry)){ toast("Fichier refusé : format d'historique non reconnu."); return; }
-  const known=new Set(history.map(h=>h.id));
-  const fresh=entries.filter(x=>!known.has(x.id));
+  const entries=Array.isArray(data)?data:(Array.isArray(data?.entries)?data.entries:[]);
+  const inCycles=Array.isArray(data?.cycles)?data.cycles:[];
+  if(!entries.every(validEntry) || !inCycles.every(validCycle) || (!Array.isArray(data)&&data?.app!=="reglette-bruleur"&&!data?.entries)){
+    toast("Fichier refusé : ce n'est pas un export de la Réglette brûleur."); return; }
+  const known=new Set(history.map(h=>h.id)), freshE=entries.filter(x=>!known.has(x.id));
+  const knownC=new Set(cycles.map(cycleKey)), freshC=inCycles.filter(c=>!knownC.has(cycleKey(c)));
   const box=$("import-preview"); box.hidden=false;
-  box.innerHTML=`<p><strong>Aperçu de l'import</strong><br>${entries.length} calcul(s) dans le fichier, ${fresh.length} nouveau(x), ${entries.length-fresh.length} déjà présent(s). Rien n'a encore été modifié.</p>`;
-  const merge=document.createElement("button"); merge.type="button"; merge.textContent=`Fusionner (${fresh.length} nouveau(x))`;
-  merge.disabled=!fresh.length;
+  const oldVersion=!Array.isArray(data)&&!("cycles" in data);
+  box.innerHTML=`<p><strong>Aperçu de l'import</strong><br>${entries.length} calcul(s) dans le fichier, dont ${freshE.length} nouveau(x).<br>${inCycles.length} cycle(s) de consommation, dont ${freshC.length} nouveau(x).<br>Rien n'a encore été modifié.</p>`+
+    (oldVersion?`<p class="hint">Ce fichier vient d'une ancienne version de l'appli, qui n'exportait pas les cycles. Mettez l'autre téléphone à jour (rechargez la page), puis exportez à nouveau.</p>`:"");
+  const n=freshE.length+freshC.length;
+  const merge=document.createElement("button"); merge.type="button"; merge.textContent=`Fusionner (${n} nouveau(x))`; merge.disabled=!n;
   merge.addEventListener("click",()=>{
     localStorage.setItem(BACKUP_KEY,JSON.stringify(history));
-    history=[...history,...fresh].sort((a,b)=>a.date.localeCompare(b.date));
-    saveHistory(history); renderHistory(); box.hidden=true;
-    toast(`${fresh.length} calcul(s) importé(s).`);
+    history=[...history,...freshE].sort((a,b)=>a.date.localeCompare(b.date)); saveHistory(history); renderHistory();
+    cycles=[...cycles,...freshC].sort((a,b)=>(a.date||"").localeCompare(b.date||"")); saveCycles(); updateConso();
+    box.hidden=true; toast(`${freshE.length} calcul(s) et ${freshC.length} cycle(s) importé(s).`);
   });
   const cancel=document.createElement("button"); cancel.type="button"; cancel.textContent="Annuler";
   cancel.addEventListener("click",()=>{ box.hidden=true; });
