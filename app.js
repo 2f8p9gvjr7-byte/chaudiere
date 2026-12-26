@@ -1,5 +1,5 @@
 "use strict";
-const APP_VERSION = "1.0.9";
+const APP_VERSION = "1.0.10";
 const PUMP_MIN = 7, PUMP_MAX = 14; // plage de réglage courante des pompes de brûleur domestique (bar)
 const PCI = 11.86;              // kWh/kg, PCI fioul domestique (~42,7 MJ/kg)
 const DENSITY = 0.84;           // kg/L
@@ -518,10 +518,12 @@ renderFcRows();
 if(djuState.place?.label) $("place").value=djuState.place.label;
 if(djuState.wxDays) $("wx-days").value=String(djuState.wxDays);
 $("wx-days").addEventListener("change",()=>{ djuState.wxDays=parseInt($("wx-days").value,10); saveDju(); });
+$("wx-model").value=djuState.wxModel||"mf";
+$("wx-model").addEventListener("change",()=>{ djuState.wxModel=$("wx-model").value; saveDju(); });
 function wxSource(){
   const p=djuState.place, at=djuState.wxAt?new Date(djuState.wxAt):null;
   $("wx-src").textContent = p&&at
-    ? `Prévision Open-Meteo pour ${p.label}, chargée le ${at.toLocaleDateString("fr-FR")} à ${at.toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"})}. Rechargez-la chaque jour : les prévisions changent.`
+    ? `Prévision Open-Meteo pour ${p.label}${djuState.wxNote?` (${djuState.wxNote})`:""}, chargée le ${at.toLocaleDateString("fr-FR")} à ${at.toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"})}. Rechargez-la chaque jour : les prévisions changent.`
     : "Prévisions fournies par Open-Meteo (service gratuit, sans compte). Il faut une connexion internet pour les charger ; seule la commune ou la position est envoyée.";
 }
 async function getJSON(url){
@@ -530,11 +532,22 @@ async function getJSON(url){
   finally{ clearTimeout(timer); }
 }
 async function loadForecast(place){
-  const n=parseInt($("wx-days").value,10)||7;
-  const url=`https://api.open-meteo.com/v1/forecast?latitude=${place.lat.toFixed(4)}&longitude=${place.lon.toFixed(4)}&daily=temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=${n}`;
-  const data=await getJSON(url);
-  const t=data?.daily?.time, mx=data?.daily?.temperature_2m_max, mn=data?.daily?.temperature_2m_min;
+  const n=parseInt($("wx-days").value,10)||7, model=$("wx-model").value;
+  const base=`https://api.open-meteo.com/v1/forecast?latitude=${place.lat.toFixed(4)}&longitude=${place.lon.toFixed(4)}&daily=temperature_2m_max,temperature_2m_min&timezone=auto`;
+  const data=await getJSON(`${base}&forecast_days=${n}`);
+  const t=data?.daily?.time, mx=[...(data?.daily?.temperature_2m_max||[])], mn=[...(data?.daily?.temperature_2m_min||[])];
   if(!Array.isArray(t)||!t.length) throw new Error("réponse vide");
+  // Météo-France (AROME/ARPEGE) : 4 jours au plus ; il remplace le modèle automatique là où il a des valeurs
+  let mfDays=0;
+  if(model==="mf"){
+    try{
+      const mf=await getJSON(`${base}&forecast_days=${Math.min(4,n)}&models=meteofrance_seamless`);
+      const mt=mf?.daily?.time||[];
+      mt.forEach((d,j)=>{ const i=t.indexOf(d), a=mf.daily.temperature_2m_min?.[j], b=mf.daily.temperature_2m_max?.[j];
+        if(i>=0&&Number.isFinite(a)&&Number.isFinite(b)){ mn[i]=a; mx[i]=b; mfDays++; } });
+    }catch(e){ /* Météo-France indisponible : on garde le modèle automatique */ }
+  }
+  djuState.wxNote = model==="mf" ? (mfDays?`${mfDays} premiers jours Météo-France${t.length>mfDays?", suite modèle automatique":""}`:"Météo-France indisponible, modèle automatique") : "modèle automatique";
   const r1=v=>Number.isFinite(v)?Math.round(v*2)/2:"";
   const old={days:djuState.days,start:djuState.start};
   djuState.start=t[0]; djuState.days=t.map((_,i)=>({min:r1(mn[i]),max:r1(mx[i])}));

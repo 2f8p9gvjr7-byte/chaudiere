@@ -13,7 +13,7 @@
 </head>
 <body>
 <header>
-  <div class="brand"><img src="icon-192.png" alt="" width="54" height="54"><div><h1>Réglette brûleur fioul</h1><p>Le calcul de la réglette de Jacques, en gros chiffres · <span id="version">v1.0.9</span></p></div></div>
+  <div class="brand"><img src="icon-192.png" alt="" width="54" height="54"><div><h1>Réglette brûleur fioul</h1><p>Le calcul de la réglette de Jacques, en gros chiffres · <span id="version">v1.0.10</span></p></div></div>
 </header>
 <main>
   <section class="warning" role="note"><strong>⚠️ Aide au calcul seulement.</strong> Le réglage final doit être validé par un professionnel avec une analyse de combustion (CO₂/O₂, indice de noircissement). Ne modifiez pas un brûleur sans compétence : risque de suie, de monoxyde de carbone et de panne.</section>
@@ -188,6 +188,14 @@
       <button id="wx-here" type="button">📍 Ma position</button>
       <select id="wx-days" aria-label="Nombre de jours"><option value="7">7 jours</option><option value="10">10 jours</option><option value="14">14 jours</option></select>
     </div>
+    <div class="control">
+      <label for="wx-model">Modèle météo</label>
+      <select id="wx-model">
+        <option value="mf">Météo-France (AROME/ARPEGE) pour les 4 premiers jours, puis automatique</option>
+        <option value="auto">Automatique (meilleur modèle choisi par Open-Meteo)</option>
+      </select>
+      <p class="hint">Les sites météo n'utilisent pas tous le même modèle : un ou deux degrés d'écart sont normaux, surtout en montagne et en vallée. Windy en mode AROME utilise le même modèle Météo-France.</p>
+    </div>
     <p id="wx-src" class="hint">Prévisions fournies par Open-Meteo (service gratuit, sans compte). Il faut une connexion internet pour les charger ; seule la commune ou la position est envoyée.</p>
     <div id="fc-rows"></div>
     <div class="actions"><button id="fc-add" type="button">➕ Ajouter un jour</button><button id="fc-reset" class="danger" type="button">Repartir d'aujourd'hui (7 jours vides)</button></div>
@@ -239,7 +247,7 @@
     <p>Après la première visite, l'application fonctionne sans connexion.</p>
   </section>
 </main>
-<footer>Réglette brûleur fioul v1.0.9 · données locales uniquement · aucun envoi sur un serveur</footer>
+<footer>Réglette brûleur fioul v1.0.10 · données locales uniquement · aucun envoi sur un serveur</footer>
 <div id="toast" role="status" aria-live="polite"></div>
 <script src="app.js"></script>
 </body>
