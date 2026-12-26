@@ -13,7 +13,7 @@
 </head>
 <body>
 <header>
-  <div class="brand"><img src="icon-192.png" alt="" width="54" height="54"><div><h1>Réglette brûleur fioul</h1><p>Le calcul de la réglette de Jacques, en gros chiffres · <span id="version">v1.0.7</span></p></div></div>
+  <div class="brand"><img src="icon-192.png" alt="" width="54" height="54"><div><h1>Réglette brûleur fioul</h1><p>Le calcul de la réglette de Jacques, en gros chiffres · <span id="version">v1.0.8</span></p></div></div>
 </header>
 <main>
   <section class="warning" role="note"><strong>⚠️ Aide au calcul seulement.</strong> Le réglage final doit être validé par un professionnel avec une analyse de combustion (CO₂/O₂, indice de noircissement). Ne modifiez pas un brûleur sans compétence : risque de suie, de monoxyde de carbone et de panne.</section>
@@ -22,6 +22,7 @@
     <button id="tab-choose" class="tab active" type="button">1 · Choisir le gicleur</button>
     <button id="tab-check" class="tab" type="button">2 · Vérifier un réglage</button>
     <button id="tab-conso" class="tab" type="button">3 · Consommation</button>
+    <button id="tab-dju" class="tab" type="button">4 · Prévision météo</button>
   </nav>
 
   <section id="panel-choose" class="panel">
@@ -157,6 +158,38 @@
     <button id="cycles-clear" class="danger" type="button">Effacer les cycles</button>
   </section>
 
+  <section id="panel-dju" class="panel" hidden>
+    <h2>Prévoir la consommation selon le froid</h2>
+    <p class="hint"><b>Le principe :</b> on considère qu'une maison n'a pas besoin de chauffage quand il fait 18 °C dehors. Chaque jour, DJU = 18 − température moyenne du jour (moyenne = (minimale + maximale) ÷ 2). Une journée à 0 °C de moyenne compte 18 DJU, une journée à 10 °C en compte 8. Votre consommation suit à peu près le total des DJU.</p>
+
+    <h3>1. Votre coefficient (litres par DJU)</h3>
+    <p class="hint">À partir d'une période mesurée : relevé de cuve entre deux graduations, ou consommation de l'onglet 3.</p>
+    <div class="grid dju-in">
+      <div class="control"><label for="ref-l">Litres consommés</label><input id="ref-l" type="number" min="0" step="0.1" value="12" inputmode="decimal"></div>
+      <div class="control"><label for="ref-days">Sur combien de jours</label><input id="ref-days" type="number" min="0.1" step="0.1" value="1" inputmode="decimal"></div>
+      <div class="control"><label for="ref-t">Température moyenne dehors <span>°C</span></label><input id="ref-t" type="number" min="-30" max="25" step="0.5" value="5.5" inputmode="decimal"></div>
+      <div class="control"><label for="fixed">Part fixe (eau chaude) <span>L/jour</span></label><input id="fixed" type="number" min="0" step="0.5" value="0" inputmode="decimal"></div>
+    </div>
+    <p class="hint">La part fixe est la consommation qui ne dépend pas du froid (surtout le ballon d'eau chaude). Laissez 0 si vous ne la connaissez pas : l'estimation sera simplement un peu pessimiste par grand froid.</p>
+    <button id="ref-from-conso" type="button">Reprendre la consommation mesurée (onglet 3)</button>
+    <div class="result hero"><span>Votre coefficient</span><strong id="coef">—</strong><small id="coef-note">litres par DJU</small></div>
+
+    <h3>2. Repères</h3>
+    <div id="dju-table"></div>
+
+    <h3>3. Prévision jour par jour</h3>
+    <p class="hint">Saisissez les températures minimales et maximales annoncées par la météo.</p>
+    <div id="fc-rows"></div>
+    <div class="actions"><button id="fc-add" type="button">➕ Ajouter un jour</button><button id="fc-reset" class="danger" type="button">Repartir d'aujourd'hui (7 jours vides)</button></div>
+    <div class="grid">
+      <div class="result"><span>Total DJU</span><strong id="fc-dju">—</strong><small>sur les jours saisis</small></div>
+      <div class="result"><span>Fioul prévu</span><strong id="fc-l">—</strong><small>litres</small></div>
+      <div class="result"><span>Coût prévu</span><strong id="fc-eur">—</strong><small id="fc-eur-note">au prix de l'onglet 3</small></div>
+      <div class="result"><span>Moyenne</span><strong id="fc-avg">—</strong><small>litres par jour</small></div>
+    </div>
+    <p class="hint">C'est une estimation : le vent, le soleil, la pluie et vos habitudes (pièces chauffées, coupures) font varier le résultat. Comparez ensuite avec la cuve pour affiner votre coefficient.</p>
+  </section>
+
   <details class="panel">
     <summary>🧮 Comment ça calcule ?</summary>
     <div class="formula">
@@ -171,6 +204,7 @@
         <li>La correction (0 % par défaut) sert à tenir compte d'un écart connu, par exemple une ligne gicleur préchauffée qui réduit le débit. Elle ne remplace pas une mesure.</li>
       </ul>
       <p><strong>Consommation</strong><br>part en marche = temps de marche ÷ (temps de marche + temps d'arrêt) ; consommation moyenne (L/h) = débit du gicleur (L/h) × part en marche.</p>
+      <p><strong>Prévision météo</strong><br>DJU du jour = 18 − (min + max) ÷ 2 (0 s'il fait plus de 18 °C). Coefficient = (litres − part fixe × jours) ÷ DJU de la période. Fioul prévu = coefficient × DJU prévus + part fixe × jours.</p>
       <p><strong>Puissances</strong><br>puissance brûleur = débit (kg/h) × 11,86 ; puissance utile = puissance brûleur × rendement.</p>
       <p>Ces formules ne donnent ni l'angle du gicleur (45°, 60°, 80°), ni son type de jet (S, H, B), ni le réglage d'air : ils dépendent du brûleur et du foyer, et se valident à l'analyse de combustion.</p>
     </div>
@@ -195,7 +229,7 @@
     <p>Après la première visite, l'application fonctionne sans connexion.</p>
   </section>
 </main>
-<footer>Réglette brûleur fioul v1.0.7 · données locales uniquement · aucun envoi sur un serveur</footer>
+<footer>Réglette brûleur fioul v1.0.8 · données locales uniquement · aucun envoi sur un serveur</footer>
 <div id="toast" role="status" aria-live="polite"></div>
 <script src="app.js"></script>
 </body>

@@ -1,5 +1,5 @@
 "use strict";
-const APP_VERSION = "1.0.7";
+const APP_VERSION = "1.0.8";
 const PUMP_MIN = 7, PUMP_MAX = 14; // plage de réglage courante des pompes de brûleur domestique (bar)
 const PCI = 11.86;              // kWh/kg, PCI fioul domestique (~42,7 MJ/kg)
 const DENSITY = 0.84;           // kg/L
@@ -94,15 +94,17 @@ function updateCheck(){
   if(typeof updateConso==="function") updateConso();
 }
 function showMode(mode){
-  ["choose","check","conso"].forEach(m=>{
+  ["choose","check","conso","dju"].forEach(m=>{
     $("panel-"+m).hidden=(m!==mode);
     $("tab-"+m).classList.toggle("active",m===mode);
   });
   if(mode==="conso") updateConso();
+  if(mode==="dju") updateDju();
 }
 $("tab-choose").addEventListener("click",()=>showMode("choose"));
 $("tab-check").addEventListener("click",()=>showMode("check"));
 $("tab-conso").addEventListener("click",()=>showMode("conso"));
+$("tab-dju").addEventListener("click",()=>showMode("dju"));
 bindPair("power-range","power-num",updateChoose);
 /* Les réglages saisis sont gardés sur l'appareil, pour les retrouver à la prochaine ouverture */
 const SETTINGS_KEY="reglette-bruleur-reglages-v1";
@@ -444,8 +446,77 @@ $("cal-loud").addEventListener("click",()=>calibrate("loud"));
 // une écoute ne survit pas à une fermeture de page : on ne garde pas un chrono « automatique » orphelin
 startTick(); renderMeter();
 
+/* ---------- Prévision météo (degrés-jours unifiés, base 18 °C) ---------- */
+const DJU_KEY="reglette-bruleur-dju-v1", DJU_BASE=18;
+const djuOf=(tmin,tmax)=>Math.max(0,DJU_BASE-(tmin+tmax)/2);
+let djuState=Object.assign({refL:12,refDays:1,refT:5.5,fixed:0,days:[]},loadJSON(DJU_KEY,{}));
+const todayISO=()=>{ const d=new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`; };
+if(!Array.isArray(djuState.days)||!djuState.days.length){ djuState.days=Array.from({length:7},()=>({min:"",max:""})); djuState.start=todayISO(); }
+if(!djuState.start) djuState.start=todayISO(); // les jours restent attachés à leur date
+const saveDju=()=>localStorage.setItem(DJU_KEY,JSON.stringify(djuState));
+[["ref-l","refL"],["ref-days","refDays"],["ref-t","refT"],["fixed","fixed"]].forEach(([id,k])=>{
+  $(id).value=djuState[k];
+  $(id).addEventListener("input",()=>{ const v=parseFloat($(id).value); if(Number.isFinite(v)){ djuState[k]=v; saveDju(); } updateDju(); });
+});
+function coefficient(){
+  const {refL,refDays,refT,fixed}=djuState;
+  const d=Math.max(0,DJU_BASE-refT)*refDays, heat=refL-fixed*refDays;
+  if(!(refDays>0)||!(d>0)||!(heat>0)) return null;
+  return heat/d;
+}
+function dayName(i){ const [y,m,dd]=djuState.start.split("-").map(Number); const d=new Date(y,m-1,dd+i); return d.toLocaleDateString("fr-FR",{weekday:"short",day:"numeric",month:"short"}); }
+function renderFcRows(){
+  const box=$("fc-rows"); box.innerHTML="";
+  djuState.days.forEach((day,i)=>{
+    const row=document.createElement("div"); row.className="fc";
+    row.innerHTML=`<b>${dayName(i)}</b>
+      <div class="fmin"><label>min °C</label><input type="number" step="0.5" inputmode="decimal" value="${day.min}" data-k="min"></div>
+      <div class="fmax"><label>max °C</label><input type="number" step="0.5" inputmode="decimal" value="${day.max}" data-k="max"></div>
+      <span class="fc-out" id="fc-out-${i}">—</span>`;
+    const del=document.createElement("button"); del.type="button"; del.textContent="✕"; del.setAttribute("aria-label",`Supprimer ${dayName(i)}`);
+    del.addEventListener("click",()=>{ djuState.days.splice(i,1); saveDju(); renderFcRows(); updateDju(); });
+    row.appendChild(del);
+    row.querySelectorAll("input").forEach(inp=>inp.addEventListener("input",()=>{ day[inp.dataset.k]=inp.value; saveDju(); updateDju(); }));
+    box.appendChild(row);
+  });
+}
+function updateDju(){
+  const c=coefficient(), fixed=djuState.fixed||0;
+  $("coef").textContent=c==null?"—":fmt(c,2);
+  $("coef-note").textContent=c==null?"complétez la période de référence (il faut qu'il fasse moins de 18 °C)":`litres par DJU${fixed?` + ${fmt(fixed,1)} L/jour fixes`:""} · ${fmt(Math.max(0,DJU_BASE-djuState.refT),1)} DJU/jour pendant la référence`;
+  // repères
+  const temps=[12,8,5,2,0,-3,-5,-8], price=parseFloat($("price").value);
+  $("dju-table").innerHTML = c==null ? '<p class="hint">Le tableau apparaît dès que le coefficient est calculé.</p>' :
+    `<table class="dju-tab"><thead><tr><th>Moyenne dehors</th><th>DJU/jour</th><th>Fioul/jour</th><th>Coût/jour</th></tr></thead><tbody>${
+    temps.map(t=>{ const d=Math.max(0,DJU_BASE-t), l=c*d+fixed; return `<tr${Math.abs(t-djuState.refT)<1.5?' class="now"':''}><td>${fmt(t,0)} °C</td><td>${fmt(d,0)}</td><td>${fmt(l,1)} L</td><td>${Number.isFinite(price)?fmt(l*price,2)+" €":"—"}</td></tr>`; }).join("")}</tbody></table>`;
+  // prévision
+  let tot=0, L=0, n=0;
+  djuState.days.forEach((day,i)=>{
+    const a=parseFloat(day.min), b=parseFloat(day.max), out=$(`fc-out-${i}`); if(!out) return;
+    if(!Number.isFinite(a)||!Number.isFinite(b)){ out.textContent="—"; return; }
+    const d=djuOf(Math.min(a,b),Math.max(a,b)); tot+=d; n++;
+    const l=c==null?null:c*d+fixed; if(l!=null) L+=l;
+    out.textContent=`${fmt(d,1)} DJU${l!=null?` → ${fmt(l,1)} L`:""}`;
+  });
+  $("fc-dju").textContent=n?fmt(tot,1):"—";
+  $("fc-l").textContent=n&&c!=null?fmt(L,0):"—";
+  $("fc-eur").textContent=n&&c!=null&&Number.isFinite(price)?`${fmt(L*price,0)} €`:"—";
+  $("fc-avg").textContent=n&&c!=null?fmt(L/n,1):"—";
+}
+$("fc-add").addEventListener("click",()=>{ djuState.days.push({min:"",max:""}); saveDju(); renderFcRows(); updateDju(); });
+$("fc-reset").addEventListener("click",()=>{ const old=djuState.days, oldStart=djuState.start; djuState.days=Array.from({length:7},()=>({min:"",max:""})); djuState.start=todayISO(); saveDju(); renderFcRows(); updateDju();
+  toast("Prévision remise à zéro, à partir d'aujourd'hui.","Annuler",()=>{ djuState.days=old; djuState.start=oldStart; saveDju(); renderFcRows(); updateDju(); }); });
+$("ref-from-conso").addEventListener("click",()=>{
+  const lh=parseFloat(($("conso-lh").textContent||"").replace(",","."));
+  if(!Number.isFinite(lh)){ toast("Pas encore de consommation mesurée dans l'onglet 3."); return; }
+  djuState.refL=Math.round(lh*24*10)/10; djuState.refDays=1; $("ref-l").value=djuState.refL; $("ref-days").value=1; saveDju(); updateDju();
+  toast(`Repris : ${fmt(djuState.refL,1)} L sur 24 h. Indiquez la température moyenne de ce moment-là.`);
+});
+$("price").addEventListener("input",()=>updateDju());
+renderFcRows();
+
 $("version").textContent="v"+APP_VERSION;
-updateChoose(); updateCheck(); updateConso(); renderHistory();
+updateChoose(); updateCheck(); updateConso(); updateDju(); renderHistory();
 if("serviceWorker" in navigator && location.protocol.startsWith("http")){
   navigator.serviceWorker.register("sw.js").catch(()=>{});
 }
