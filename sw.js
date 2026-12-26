@@ -1,5 +1,5 @@
 "use strict";
-const VERSION = "1.0.8";
+const VERSION = "1.0.9";
 const CACHE_PREFIX = "reglette-bruleur-";
 const CACHE_NAME = CACHE_PREFIX + "v" + VERSION;
 const ASSETS = [
@@ -27,6 +27,8 @@ self.addEventListener("activate", event => {
 
 self.addEventListener("fetch", event => {
   if (event.request.method !== "GET") return;
+  // la météo (autre site) passe directement par le réseau, sans cache
+  if (new URL(event.request.url).origin !== self.location.origin) return;
   event.respondWith(
     caches.match(event.request, { ignoreSearch: true }).then(cached => {
       if (cached) return cached;

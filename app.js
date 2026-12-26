@@ -1,5 +1,5 @@
 "use strict";
-const APP_VERSION = "1.0.8";
+const APP_VERSION = "1.0.9";
 const PUMP_MIN = 7, PUMP_MAX = 14; // plage de réglage courante des pompes de brûleur domestique (bar)
 const PCI = 11.86;              // kWh/kg, PCI fioul domestique (~42,7 MJ/kg)
 const DENSITY = 0.84;           // kg/L
@@ -514,6 +514,62 @@ $("ref-from-conso").addEventListener("click",()=>{
 });
 $("price").addEventListener("input",()=>updateDju());
 renderFcRows();
+/* Prévision automatique : Open-Meteo (https://open-meteo.com), gratuit, sans clé */
+if(djuState.place?.label) $("place").value=djuState.place.label;
+if(djuState.wxDays) $("wx-days").value=String(djuState.wxDays);
+$("wx-days").addEventListener("change",()=>{ djuState.wxDays=parseInt($("wx-days").value,10); saveDju(); });
+function wxSource(){
+  const p=djuState.place, at=djuState.wxAt?new Date(djuState.wxAt):null;
+  $("wx-src").textContent = p&&at
+    ? `Prévision Open-Meteo pour ${p.label}, chargée le ${at.toLocaleDateString("fr-FR")} à ${at.toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"})}. Rechargez-la chaque jour : les prévisions changent.`
+    : "Prévisions fournies par Open-Meteo (service gratuit, sans compte). Il faut une connexion internet pour les charger ; seule la commune ou la position est envoyée.";
+}
+async function getJSON(url){
+  const ctl=new AbortController(), timer=setTimeout(()=>ctl.abort(),12000);
+  try{ const r=await fetch(url,{signal:ctl.signal}); if(!r.ok) throw new Error("HTTP "+r.status); return await r.json(); }
+  finally{ clearTimeout(timer); }
+}
+async function loadForecast(place){
+  const n=parseInt($("wx-days").value,10)||7;
+  const url=`https://api.open-meteo.com/v1/forecast?latitude=${place.lat.toFixed(4)}&longitude=${place.lon.toFixed(4)}&daily=temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=${n}`;
+  const data=await getJSON(url);
+  const t=data?.daily?.time, mx=data?.daily?.temperature_2m_max, mn=data?.daily?.temperature_2m_min;
+  if(!Array.isArray(t)||!t.length) throw new Error("réponse vide");
+  const r1=v=>Number.isFinite(v)?Math.round(v*2)/2:"";
+  const old={days:djuState.days,start:djuState.start};
+  djuState.start=t[0]; djuState.days=t.map((_,i)=>({min:r1(mn[i]),max:r1(mx[i])}));
+  djuState.place=place; djuState.wxAt=new Date().toISOString(); saveDju();
+  renderFcRows(); updateDju(); wxSource();
+  toast(`Prévision chargée : ${t.length} jours pour ${place.label}.`,"Annuler",()=>{ djuState.days=old.days; djuState.start=old.start; saveDju(); renderFcRows(); updateDju(); });
+}
+async function withBusy(btn,fn){
+  const label=btn.textContent; btn.disabled=true; btn.textContent="⏳ Chargement…";
+  try{ await fn(); }
+  catch(e){ toast(navigator.onLine===false?"Pas de connexion internet : impossible de charger la météo.":"La météo n'a pas pu être chargée. Réessayez dans un moment, ou saisissez les températures à la main."); }
+  finally{ btn.disabled=false; btn.textContent=label; }
+}
+$("wx-load").addEventListener("click",()=>withBusy($("wx-load"),async()=>{
+  const q=$("place").value.trim();
+  if(!q){ if(djuState.place) return loadForecast(djuState.place); toast("Indiquez une commune ou un code postal, ou utilisez « Ma position »."); return; }
+  if(djuState.place && q===djuState.place.label) return loadForecast(djuState.place);
+  const g=await getJSON(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=5&language=fr&format=json`);
+  const res=(g?.results||[]); const best=res.find(r=>r.country_code==="FR")||res[0];
+  if(!best){ toast(`Commune introuvable : « ${q} ». Essayez avec le code postal.`); return; }
+  const label=[best.name,best.admin2||best.admin1,best.country_code!=="FR"?best.country:null].filter(Boolean).join(", ");
+  $("place").value=label;
+  await loadForecast({label,lat:best.latitude,lon:best.longitude});
+}));
+$("wx-here").addEventListener("click",()=>{
+  if(!navigator.geolocation){ toast("Ce navigateur ne donne pas la position. Saisissez la commune."); return; }
+  const btn=$("wx-here");
+  navigator.geolocation.getCurrentPosition(
+    pos=>withBusy(btn,()=>{ const label="ma position"; $("place").value=label;
+      return loadForecast({label,lat:pos.coords.latitude,lon:pos.coords.longitude}); }),
+    ()=>toast("Position refusée ou indisponible. Saisissez la commune ou le code postal."),
+    {enableHighAccuracy:false,timeout:15000,maximumAge:3600000});
+});
+wxSource();
+
 
 $("version").textContent="v"+APP_VERSION;
 updateChoose(); updateCheck(); updateConso(); updateDju(); renderHistory();
